@@ -81,7 +81,7 @@ Then point MCP Inspector or any MCP client at `http://127.0.0.1:3333/mcp`. The l
 
 ## Cost
 
-AgentCore Gateway, AgentCore Policy and Cognito machine-to-machine tokens have no free tier. At 100,000 MCP operations a month the stack costs about $6 before credits, and most of that is tokens and policy checks. If your agents fetch a new token for every session, the token line alone can pass $50, so [docs/cost.md](docs/cost.md) shows the math and the fix.
+AgentCore Gateway, AgentCore Policy and Cognito machine-to-machine tokens have no free tier. Modelled from published prices (not measured on a live bill), at 100,000 MCP operations a month the stack costs about $6 before credits, and most of that is tokens and policy checks. If your agents fetch a new token for every session, the token line alone can pass $50, so [docs/cost.md](docs/cost.md) shows the math and the fix.
 
 ## More docs
 
@@ -89,6 +89,8 @@ AgentCore Gateway, AgentCore Policy and Cognito machine-to-machine tokens have n
 - [docs/adversarial-tests.md](docs/adversarial-tests.md): hostile tool calls and policy requests, and the two known limits they document
 - [docs/cost.md](docs/cost.md): prices, a worked month, and the token trap
 - [docs/runbook.md](docs/runbook.md): what to check when a tool call fails
+- [docs/local-test-report.md](docs/local-test-report.md): a dated local test run (105 tests, synth) — local only, not a live deploy; no recorded live smoke run yet
+- [docs/issue-triage.md](docs/issue-triage.md): triage of the open Dependabot PRs (there are no open issues)
 
 ## Clean up
 
@@ -100,4 +102,4 @@ The stack deletes the table, user pool and log groups with it, because they hold
 
 ---
 
-Created by Rahul Ladumor / InfraTales, under the MIT-0 license
+Created by [Rahul Ladumor](https://rahulladumor.com) / [InfraTales](https://github.com/InfraTales), under the MIT-0 license. More production-AI-on-AWS work at [rahulladumor.com](https://rahulladumor.com).
