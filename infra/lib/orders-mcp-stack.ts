@@ -165,6 +165,12 @@ export class OrdersMcpStack extends cdk.Stack {
           // Cognito access tokens only carry aud when you request a resource binding.
           // client_id is always there, so check the client.
           allowedClients: [readerClient.userPoolClientId, opsClient.userPoolClientId],
+          allowedScopes: [READ_SCOPE, ADMIN_SCOPE],
+          customClaims: [{
+            inboundTokenClaimName: 'token_use',
+            inboundTokenClaimValueType: 'STRING',
+            authorizingClaimMatchValue: { claimMatchOperator: 'EQUALS', claimMatchValue: { matchValueString: 'access' } },
+          }],
         },
       },
       roleArn: gatewayRole.roleArn,
@@ -189,7 +195,10 @@ export class OrdersMcpStack extends cdk.Stack {
         policyEngineId: policyEngine.attrPolicyEngineId,
         name: p.name,
         description: p.description,
-        definition: { cedar: { statement: cdk.Fn.sub(p.statement, { GatewayArn: gateway.attrGatewayArn }) } },
+        definition: { cedar: { statement: cdk.Fn.sub(p.statement, {
+          GatewayArn: gateway.attrGatewayArn,
+          ...(p.name === 'allow_cancel_for_admin_scope' ? { OpsClientId: opsClient.userPoolClientId } : {}),
+        }) } },
         validationMode: 'FAIL_ON_ANY_FINDINGS',
       });
       policy.addResourceDependency(readTarget);
