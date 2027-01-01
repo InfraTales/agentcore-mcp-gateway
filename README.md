@@ -8,6 +8,8 @@ It's written in AWS CDK (TypeScript). The tests run the official MCP TypeScript 
 
 ![Agent gets a Cognito token, calls AgentCore Gateway, Policy checks it, a Lambda tool runs](docs/architecture.png)
 
+The figure depicts the original reference flow; use the current security text for the distinction between best-effort listing and invocation enforcement. It does not establish resource-audience binding or live deployment evidence.
+
 ## What the agents get
 
 | Tool name an agent sees | Lambda function | What it does |
@@ -21,8 +23,8 @@ The gateway names each tool `<target>___<tool>`, joining the two parts with `___
 ## How a tool call flows
 
 1. The agent gets an access token from Cognito with the client-credentials flow. The reader agent's token carries `orders/read`. The ops agent's token also carries `orders/admin`.
-2. The agent calls the gateway's `/mcp` URL with the token. The gateway checks the JWT against Cognito's discovery URL and the two allowed client IDs.
-3. AgentCore Policy evaluates two Cedar policies. Read tools are open to any authenticated agent. `cancel_order` needs the `orders/admin` scope. The reader agent doesn't even see `cancel_order` in its tool list.
+2. The agent calls the gateway's `/mcp` URL with the token. The gateway checks the JWT against Cognito's discovery URL, the two allowed client IDs, an allowed scope, and `token_use=access`.
+3. AgentCore Policy evaluates two Cedar policies. Both accepted dedicated clients can use the read tools (including ops with only the admin scope). To call `cancel_order`, the signed token must identify the exact ops client and contain the complete `orders/admin` scope. Tool-list filtering is best effort, never an authorization boundary; `tools/call` gets its own decision.
 4. The gateway invokes the right Lambda function with its own IAM role. The tool arguments arrive as the event. The tool name and gateway IDs arrive in the client context.
 5. The function validates the input, talks to DynamoDB and returns JSON.
 
@@ -38,9 +40,11 @@ The gateway names each tool `<target>___<tool>`, joining the two parts with `___
 | `infra/lib/orders-mcp-stack.ts` | The stack: table, functions, Cognito, gateway, targets, policy engine |
 | `infra/lib/policies.ts` | The Cedar policies |
 
-## Deploy
+## Deploy (isolated sample only; release HOLD)
 
-You need Node.js 24, AWS credentials and a CDK-bootstrapped account in a Region with AgentCore Gateway and Policy (us-east-1 is the default).
+The two dedicated Cognito M2M client IDs and scopes restrict sample access, but this is not an independently resource-audience-bound MCP implementation. Both accepted clients can read, including ops with admin-only scope. Exact destructive-tool authorization is locally tested; no live JWT, policy or denied-target evidence is recorded. AgentCore Policy applies to MCP tools, not prompts or resources. See [security boundary](docs/security.md).
+
+After a separately authorized sandbox plan and change-set review, you need Node.js 24, AWS credentials and a CDK-bootstrapped account in a supported Region (us-east-1 default). Use disposable synthetic orders only and follow [the staging release gate](docs/runbook.md). Do not deploy to shared/production accounts based on local CI.
 
 ```bash
 npm ci
@@ -50,7 +54,7 @@ npm run seed             # three sample orders
 npm run smoke            # tokens, JWT check, policy and tools, end to end
 ```
 
-Want to watch policy decisions before they block anything? Deploy with `-c policyMode=LOG_ONLY`, check the logs, then deploy again without it.
+For an isolated sandbox with disposable sample data, you can observe decisions using `-c policyMode=LOG_ONLY`. Do not use this mode to protect destructive tools. Return to `ENFORCE` before the authorization smoke test or any shared use.
 
 ## Tests
 
@@ -69,7 +73,7 @@ AWS_ENDPOINT_URL_DYNAMODB=http://127.0.0.1:8020 npm run test:engine
 
 We broke each safeguard on purpose once and confirmed a test failed (`npm run test:mutation`, with DynamoDB Local running). That run also turned up a condition clause that did nothing, so we removed it; the comment on `OrderStore.cancel` has the story.
 
-The adversarial tests in `test/adversarial/` send the tool calls an agent might write after reading an injected instruction, and run the Cedar policies against hostile requests. They also document two known limits. [docs/adversarial-tests.md](docs/adversarial-tests.md) lists every case and what it does not prove.
+The adversarial tests in `test/adversarial/` send the tool calls an agent might write after reading an injected instruction, and run the Cedar policies against hostile requests. They also document the remaining end-customer identity limit. [docs/adversarial-tests.md](docs/adversarial-tests.md) lists every case and what it does not prove.
 
 To try the tools with an MCP client on your laptop:
 
@@ -86,10 +90,11 @@ AgentCore Gateway, AgentCore Policy and Cognito machine-to-machine tokens have n
 ## More docs
 
 - [docs/security.md](docs/security.md): the auth layers and what each one stops
-- [docs/adversarial-tests.md](docs/adversarial-tests.md): hostile tool calls and policy requests, and the two known limits they document
+- [docs/adversarial-tests.md](docs/adversarial-tests.md): hostile tool calls and policy requests, and the scope-boundary regressions and remaining identity limit
 - [docs/cost.md](docs/cost.md): prices, a worked month, and the token trap
-- [docs/runbook.md](docs/runbook.md): what to check when a tool call fails
-- [docs/local-test-report.md](docs/local-test-report.md): a dated local test run (105 tests, synth) — local only, not a live deploy; no recorded live smoke run yet
+- [docs/runbook.md](docs/runbook.md): failure triage and pending live validation/release gates
+- [docs/dependency-risk.md](docs/dependency-risk.md): audit findings and bundle reachability evidence
+- [docs/local-test-report.md](docs/local-test-report.md): a historical local test run on commit 61ababe (105 tests, synth), not evidence for later changes or deployed enforcement
 - [docs/issue-triage.md](docs/issue-triage.md): triage of the open Dependabot PRs (there are no open issues)
 
 ## Clean up

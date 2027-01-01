@@ -47,6 +47,14 @@ describe('gateway', () => {
     const jwt = gw.AuthorizerConfiguration.CustomJWTAuthorizer;
     expect(JSON.stringify(jwt.DiscoveryUrl)).toContain('/.well-known/openid-configuration');
     expect(jwt.AllowedClients).toEqual([{ Ref: expect.stringMatching(/^AgentPoolReaderAgent/) }, { Ref: expect.stringMatching(/^AgentPoolOpsAgent/) }]);
+    expect(jwt.AllowedScopes).toEqual(['orders/read', 'orders/admin']);
+    expect(jwt.CustomClaims).toEqual([{
+      InboundTokenClaimName: 'token_use',
+      InboundTokenClaimValueType: 'STRING',
+      AuthorizingClaimMatchValue: { ClaimMatchOperator: 'EQUALS', ClaimMatchValue: { MatchValueString: 'access' } },
+    }]);
+    // This client-credentials demo has no resource-bound aud claim.
+    expect(jwt.AllowedAudience).toBeUndefined();
   });
 
   it('accepts requests with no MCP-Protocol-Version header, which the gateway treats as 2025-03-26', () => {
@@ -100,7 +108,11 @@ describe('policy', () => {
     for (const p of policies()) {
       expect(p.DependsOn).toEqual(expect.arrayContaining(['ReadTarget', 'AdminTarget']));
       expect(p.Properties.ValidationMode).toBe('FAIL_ON_ANY_FINDINGS');
-      expect(p.Properties.Definition.Cedar.Statement['Fn::Sub'][1]).toEqual({ GatewayArn: { 'Fn::GetAtt': ['Gateway', 'GatewayArn'] } });
+      const substitutions = p.Properties.Definition.Cedar.Statement['Fn::Sub'][1];
+      expect(substitutions).toEqual({
+        GatewayArn: { 'Fn::GetAtt': ['Gateway', 'GatewayArn'] },
+        ...(p.Properties.Name === 'allow_cancel_for_admin_scope' ? { OpsClientId: { Ref: expect.stringMatching(/^AgentPoolOpsAgent/) } } : {}),
+      });
     }
   });
 
@@ -109,7 +121,14 @@ describe('policy', () => {
     const cancel = statements.filter((s) => s.includes(`${ADMIN_TARGET}___cancel_order`));
     expect(cancel).toHaveLength(1);
     expect(cancel[0]).toContain('principal.hasTag("scope") &&');
-    expect(cancel[0]).toContain(`principal.getTag("scope") like "*${ADMIN_SCOPE}*"`);
+    expect(cancel[0]).toContain('principal.hasTag("client_id") &&');
+    expect(cancel[0]).toContain('principal.getTag("client_id") == "${OpsClientId}"');
+    expect(cancel[0]).toContain('principal.getTag("token_use") == "access"');
+    expect(cancel[0]).toContain(`principal.getTag("scope") == "${ADMIN_SCOPE}"`);
+    expect(cancel[0]).toContain(`principal.getTag("scope") like "${ADMIN_SCOPE} *"`);
+    expect(cancel[0]).toContain(`principal.getTag("scope") like "* ${ADMIN_SCOPE}"`);
+    expect(cancel[0]).toContain(`principal.getTag("scope") like "* ${ADMIN_SCOPE} *"`);
+    expect(cancel[0]).not.toContain(`like "*${ADMIN_SCOPE}*"`);
     // No statement may permit every action: that would include cancel_order.
     for (const s of statements) expect(s).not.toMatch(/^\s*action\s*,/m);
   });
