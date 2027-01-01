@@ -7,9 +7,10 @@
  * - Naming a specific action requires naming a specific gateway ARN, so each
  *   statement carries `${GatewayArn}`, filled in by CloudFormation.
  * - The action name is the gateway tool name: `<target>___<tool>`.
- * - Every JWT claim becomes a string tag on the principal. Check `hasTag`
- *   before `getTag`: a missing tag would error. In this permit-only policy,
- *   an erroneous permit grants nothing; do not generalize this to a forbid.
+ * - The signed OAuth claims used here are string tags on the principal. Check
+ *   `hasTag` before `getTag`: a missing tag would error. Cedar skips erroneous
+ *   policies. An errored permit grants nothing; another permit may still match,
+ *   and an errored forbid is not a guaranteed deny.
  * - The scope tag is a space-separated OAuth scope string, not a Cedar set.
  *   Match complete tokens at either end, between spaces, or as the whole string.
  * - Bind the destructive action to the exact signed client_id of the ops client.
@@ -32,7 +33,7 @@ const readActions = READ_TOOLS.map((t) => `AgentCore::Action::"${gatewayToolName
 export const POLICIES: readonly PolicyTemplate[] = [
   {
     name: 'allow_read_tools',
-    description: 'Any caller the gateway authenticated may use the read-only order tools.',
+    description: 'Both dedicated clients accepted by gateway authentication may use the read-only order tools.',
     statement: `permit(
   principal is AgentCore::OAuthUser,
   action in [
