@@ -22,6 +22,7 @@ Tool arguments are not logged, because they can hold customer data.
 
 1. Use an isolated test stack with disposable sample data. If you observe policy decisions in `LOG_ONLY`, do not rely on it to block a destructive call.
 2. Return to `ENFORCE` before testing authorization. Seed a new OPEN sample order; check the reader and downscoped ops client receive an explicit policy denial and leave the order unchanged. Check the authorized ops control changes the order to CANCELLED.
+The smoke parser accepts only the documented denied-by-default MCP tool-result envelope. A thrown MCP error, different envelope, timeout or malformed result fails the smoke test as unverified; inspect the actual response and logs before expanding the accepted format.
 3. Correlate each negative request with gateway/policy decision and target logs or invocation metrics in a controlled, quiet test interval. Verify the denied call did not invoke the admin target; unchanged state or tool-list absence alone does not establish this.
 4. A wrong-issuer/wrong-client token must be rejected at ingress. This M2M design does not validate a distinct `aud` claim: if you introduce resource-bound tokens, configure and test the expected audience before deployment.
 5. Never roll back to broad wildcard permissions or LOG_ONLY on a shared destructive tool. Disable the destructive permit or stop the route on validation failure.
