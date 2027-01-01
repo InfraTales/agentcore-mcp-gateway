@@ -28,6 +28,8 @@ The policy tests run the statements from `infra/lib/policies.ts` through the Ced
 
 The previous substring match could allow a simulated scope such as `orders/administrator` or `legacy-orders/admin`. The corrected tests require denial of those lookalikes; positive controls use the complete token at the start, middle, end, and on its own. A reader or unknown/missing client ID must deny even if its synthetic token includes the exact admin scope. Missing or wrong token purpose also denies. The local decision-before-dispatch test models the routing rule; deployed no-target-invocation must be independently observed.
 
+**Shared read entitlement is intentional.** Both accepted app-client identities can read after ingress; ops with only the exact admin scope can also read. Downscoping removes the destructive permission but does not independently restrict read tools. The added read-positive controls construct synthetic principals and are not evidence of real JWT acceptance.
+
 **The tools do not know the end customer.** The gateway authorizes the calling agent through client credentials. The tools receive no customer identity, so any agent allowed to read can read any customer's orders, and an injected instruction that names another customer's order ID is not stopped here. Closing that needs the end user's identity in the call.
 
 ## Mutants
@@ -47,5 +49,5 @@ The earlier audit found the first two mutants survived the other unit, contract 
 ## What this does not prove
 
 - No model is in the loop. These tests say what happens to a tool call once a model writes it, not how often a model can be talked into writing it.
-- Nothing here is deployed. AgentCore Policy runs its own engine and builds the principal from the JWT. The tests build the principal the way the AWS docs describe it (every claim becomes a string tag), so a difference in AgentCore's claim mapping or Cedar version is outside them.
+- Nothing here is deployed. AgentCore Policy runs its own engine and builds the principal from the JWT. The tests build the principal the way the AWS docs describe it (the string claims used here become tags), so a difference in AgentCore's claim mapping or Cedar version is outside them.
 - Passing these tests is not a security assessment of any system that copies this code.
