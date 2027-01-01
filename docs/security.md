@@ -4,9 +4,9 @@ An agent that can cancel orders is a risk, so this stack checks every call in fo
 
 ## 1. The caller: the gateway's JWT check
 
-The gateway uses `CUSTOM_JWT` inbound auth. It reads Cognito's OpenID discovery document, checks each access token's signature and expiry, and only accepts tokens whose `client_id` is one of the two agent app clients.
+The gateway uses `CUSTOM_JWT` inbound auth. It reads Cognito's OpenID discovery document, checks each access token's signature and expiry, and requires one of the two agent app client IDs, at least one allowed scope, and the signed `token_use=access` claim.
 
-We check `allowedClients`, not `allowedAudience`. Every Cognito access token has a `client_id` claim. It gets an `aud` claim only when the client asks for a resource binding, and this stack's agents don't, so an audience check would reject all of their tokens. In a machine-to-machine token, `sub` and `client_id` hold the same value.
+We check `allowedClients`, not `allowedAudience`. Every Cognito access token has a `client_id` claim. It gets an `aud` claim only when the client asks for a resource binding, and this stack's agents don't, so an audience check would reject all of their tokens. The authorization boundary is the configured user pool and dedicated app clients, not a separately checked API audience. Do not reuse these clients across unrelated APIs; a design that issues resource-bound tokens must also configure an exact `allowedAudience`.
 
 The user pool has no self sign-up and no human users. Each agent app client uses the client-credentials flow with a secret. That's why we acknowledged cdk-nag's password, MFA and threat-protection rules, and wrote the reason next to each one.
 
@@ -15,17 +15,18 @@ The user pool has no self sign-up and no human users. Each agent app client uses
 The policy engine runs in `ENFORCE` mode and denies by default. Two Cedar policies open it up:
 
 - `allow_read_tools` lets any authenticated agent call `get_order` and `list_customer_orders`.
-- `allow_cancel_for_admin_scope` lets an agent call `cancel_order` only when its token's `scope` claim contains `orders/admin`.
+- `allow_cancel_for_admin_scope` requires the exact signed ops `client_id`, `token_use=access`, and membership of the complete `orders/admin` scope in the signed scope claim. An ops token downscoped to read-only is denied.
 
-Policy also filters the tool list, so `cancel_order` doesn't appear in the reader agent's list at all. Nobody can talk a model into calling a tool it doesn't know about, and if it guesses the name, the engine still denies the call.
+Policy also attempts to filter the tool list. AWS documents listing as best effort: a tool may still be visible, including when filtering fails. Only the enforcement decision on each `tools/call` makes the authorization decision; a guessed tool name does not grant permission.
 
 Three rules to keep in mind when you edit the policies:
 
 - Every JWT claim becomes a string tag. Check `hasTag` before `getTag`, because reading a missing tag is an error, and errors deny.
-- `like "*orders/admin*"` matches anywhere in the space-separated scope string. Never add a scope whose name contains another one, such as `orders/administrator`.
+- `like "*orders/admin*"` matches a substring and is unsafe for scope membership. This policy checks equality, start followed by a space, end preceded by a space, and a token between spaces. Under the OAuth space-delimited grammar this rejects scope lookalikes even if new resource servers are added. Missing claims deny; claims are from the authenticated JWT, not tool arguments.
+- The stack substitutes the dedicated ops client ID into the policy; exact identity plus exact scope keeps the destructive permission narrow.
 - A policy that names a specific action must name a specific gateway ARN. The stack fills it in with `Fn::Sub`.
 
-Start new policies with `-c policyMode=LOG_ONLY`. The engine logs what it would decide without blocking anything.
+Use `LOG_ONLY` only in a separate sandbox with disposable data. This demonstration relies on input authorization in `ENFORCE`; audit logs or tool-list filtering cannot replace a deny decision.
 
 ## 3. The gateway's reach: its IAM role
 
@@ -44,3 +45,13 @@ The reader function's role can only `GetItem` and `Query`. The admin function's 
 - **A KMS customer managed key** for the gateway and policy engine. Both support one through `kmsKeyArn`. AWS-owned encryption is enough for sample data, and a key costs $1 a month.
 - **AWS WAF** in front of the gateway. Add it if the gateway faces untrusted networks at volume.
 - **`DEBUG` exception level.** It returns internal error detail to the agent. A test keeps it off.
+
+## Source and evidence boundary
+
+- [AgentCore inbound JWT configuration](https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/inbound-jwt-authorizer.html)
+- [AgentCore Cedar conditions and JWT claims](https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/policy-conditions.html)
+- [Cognito access token claims](https://docs.aws.amazon.com/cognito/latest/developerguide/amazon-cognito-user-pools-using-the-access-token.html)
+- [Cedar string operators](https://docs.cedarpolicy.com/policies/syntax-operators.html)
+- [AgentCore tool-list filtering and policy responses](https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/use-gateway-with-policy.html)
+
+Local Cedar tests construct simulated verified identities, so they do not prove AWS claim mapping, JWT verification, deployed policy validation, or that a denied tool never reached Lambda. Validate those in an isolated deployed ENFORCE stack with a fresh sample order and correlated gateway and target logs before relying on the control. No end-customer identity or tenant authorization is implemented here.
