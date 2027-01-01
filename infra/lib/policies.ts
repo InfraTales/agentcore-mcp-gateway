@@ -8,7 +8,8 @@
  *   statement carries `${GatewayArn}`, filled in by CloudFormation.
  * - The action name is the gateway tool name: `<target>___<tool>`.
  * - Every JWT claim becomes a string tag on the principal. Check `hasTag`
- *   before `getTag`: reading a missing tag is an error, and errors deny.
+ *   before `getTag`: a missing tag would error. In this permit-only policy,
+ *   an erroneous permit grants nothing; do not generalize this to a forbid.
  * - The scope tag is a space-separated OAuth scope string, not a Cedar set.
  *   Match complete tokens at either end, between spaces, or as the whole string.
  * - Bind the destructive action to the exact signed client_id of the ops client.
