@@ -9,8 +9,10 @@
  * - The action name is the gateway tool name: `<target>___<tool>`.
  * - Every JWT claim becomes a string tag on the principal. Check `hasTag`
  *   before `getTag`: reading a missing tag is an error, and errors deny.
- * - `like` is a wildcard match on the whole space-separated scope string, so no
- *   scope name may contain another as a substring (orders/admin vs orders/administrator).
+ * - The scope tag is a space-separated OAuth scope string, not a Cedar set.
+ *   Match complete tokens at either end, between spaces, or as the whole string.
+ * - Bind the destructive action to the exact signed client_id of the ops client.
+ *   A scope supplied by the model/tool input is never a trusted permission.
  */
 import { ADMIN_TARGET, cancelOrder, gatewayToolName, READ_TARGET, READ_TOOLS } from '../../app/src/tools/definitions';
 
@@ -20,7 +22,7 @@ export const READ_SCOPE = 'orders/read';
 export interface PolicyTemplate {
   name: string;
   description: string;
-  /** Cedar text with `${GatewayArn}` placeholders for Fn::Sub. */
+  /** Cedar text with deployment placeholders for Fn::Sub. */
   statement: string;
 }
 
@@ -40,15 +42,24 @@ export const POLICIES: readonly PolicyTemplate[] = [
   },
   {
     name: 'allow_cancel_for_admin_scope',
-    description: `Only tokens that carry the ${ADMIN_SCOPE} scope may cancel orders.`,
+    description: `Only the ops client with exact ${ADMIN_SCOPE} scope may cancel orders.`,
     statement: `permit(
   principal is AgentCore::OAuthUser,
   action == AgentCore::Action::"${gatewayToolName(ADMIN_TARGET, cancelOrder.name)}",
   resource == AgentCore::Gateway::"\${GatewayArn}"
 )
 when {
+  principal.hasTag("client_id") &&
+  principal.getTag("client_id") == "\${OpsClientId}" &&
+  principal.hasTag("token_use") &&
+  principal.getTag("token_use") == "access" &&
   principal.hasTag("scope") &&
-  principal.getTag("scope") like "*${ADMIN_SCOPE}*"
+  (
+    principal.getTag("scope") == "${ADMIN_SCOPE}" ||
+    principal.getTag("scope") like "${ADMIN_SCOPE} *" ||
+    principal.getTag("scope") like "* ${ADMIN_SCOPE}" ||
+    principal.getTag("scope") like "* ${ADMIN_SCOPE} *"
+  )
 };`,
   },
 ];
