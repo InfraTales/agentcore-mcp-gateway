@@ -21,7 +21,7 @@ Policy also attempts to filter the tool list. AWS documents listing as best effo
 
 Three rules to keep in mind when you edit the policies:
 
-- Every JWT claim becomes a string tag. Check `hasTag` before `getTag`, because reading a missing tag is an error, and errors deny.
+- JWT claims are principal tags. Check `hasTag` before `getTag`: a missing tag would error. In this permit-only design, an erroneous permit grants nothing, but this is not a general guarantee for erroneous forbid policies.
 - `like "*orders/admin*"` matches a substring and is unsafe for scope membership. This policy checks equality, start followed by a space, end preceded by a space, and a token between spaces. Under the OAuth space-delimited grammar this rejects scope lookalikes even if new resource servers are added. Missing claims deny; claims are from the authenticated JWT, not tool arguments.
 - The stack substitutes the dedicated ops client ID into the policy; exact identity plus exact scope keeps the destructive permission narrow.
 - A policy that names a specific action must name a specific gateway ARN. The stack fills it in with `Fn::Sub`.
