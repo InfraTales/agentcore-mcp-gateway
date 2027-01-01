@@ -22,7 +22,7 @@ const MUTANTS = [
   ['tool lookup reaches Object.prototype', 'app/src/handlers/dispatch.ts', 'Object.hasOwn(tools, meta.toolName) ? tools[meta.toolName] : undefined', 'tools[meta.toolName]', unit],
   ['prefix stripped at the wrong place', 'app/src/handlers/gateway-context.ts', 'fullToolName.indexOf(TOOL_NAME_DELIMITER)', "fullToolName.lastIndexOf('_') - 2", unit],
   ['tool arguments logged', 'app/src/handlers/dispatch.ts', "msg: 'tool call',", "msg: 'tool call', args: event,", unit],
-  ['cancel policy without scope check', 'infra/lib/policies.ts', ')\nwhen {\n  principal.hasTag("scope") &&\n  principal.getTag("scope") like "*${ADMIN_SCOPE}*"\n};`,', ');`,', infra],
+  ['cancel policy without scope check', 'infra/lib/policies.ts', ")\nwhen {\n  principal.hasTag(\"client_id\") &&\n  principal.getTag(\"client_id\") == \"\\${OpsClientId}\" &&\n  principal.hasTag(\"token_use\") &&\n  principal.getTag(\"token_use\") == \"access\" &&\n  principal.hasTag(\"scope\") &&\n  (\n    principal.getTag(\"scope\") == \"${ADMIN_SCOPE}\" ||\n    principal.getTag(\"scope\") like \"${ADMIN_SCOPE} *\" ||\n    principal.getTag(\"scope\") like \"* ${ADMIN_SCOPE}\" ||\n    principal.getTag(\"scope\") like \"* ${ADMIN_SCOPE} *\"\n  )\n};`,", ');\x60,', infra],
   ['read policy permits every action', 'infra/lib/policies.ts', '  action in [\n    ${readActions}\n  ],', '  action,', infra],
   ['gateway returns DEBUG errors', 'infra/lib/orders-mcp-stack.ts', "protocolType: 'MCP',", "protocolType: 'MCP',\n      exceptionLevel: 'DEBUG',", infra],
   ['reader function can write', 'infra/lib/orders-mcp-stack.ts', "actions: ['dynamodb:GetItem', 'dynamodb:Query'],", "actions: ['dynamodb:GetItem', 'dynamodb:Query', 'dynamodb:UpdateItem'],", infra],
@@ -34,7 +34,8 @@ const MUTANTS = [
   ['order ID pattern not anchored at the end', 'app/src/tools/validate.ts', 'const ORDER_ID = /^ord-[0-9]{1,12}$/;', 'const ORDER_ID = /^ord-[0-9]{1,12}/;', adversarial],
   ['cancel reason handed back to readers', 'app/src/orders/tools.ts', '    createdAt: o.createdAt,\n', '    createdAt: o.createdAt,\n    cancelReason: (o as { cancelReason?: string }).cancelReason,\n', adversarial],
   ['scope tag read without hasTag', 'infra/lib/policies.ts', '  principal.hasTag("scope") &&\n', '', adversarial],
-  ['cancel policy matches any admin scope', 'infra/lib/policies.ts', 'like "*${ADMIN_SCOPE}*"', 'like "*admin*"', adversarial],
+  ['cancel policy matches partial admin scope', 'infra/lib/policies.ts', "  (\n    principal.getTag(\"scope\") == \"${ADMIN_SCOPE}\" ||\n    principal.getTag(\"scope\") like \"${ADMIN_SCOPE} *\" ||\n    principal.getTag(\"scope\") like \"* ${ADMIN_SCOPE}\" ||\n    principal.getTag(\"scope\") like \"* ${ADMIN_SCOPE} *\"\n  )", 'principal.getTag("scope") like "*${ADMIN_SCOPE}*"', adversarial],
+  ['cancel policy accepts any client identity', 'infra/lib/policies.ts', '  principal.hasTag("client_id") &&\n  principal.getTag("client_id") == "\\${OpsClientId}" &&\n', '', adversarial],
 ];
 
 const filter = process.argv[2];
