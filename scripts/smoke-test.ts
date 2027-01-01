@@ -2,16 +2,17 @@
  * Checks a deployed stack end to end: Cognito tokens, the gateway's JWT check,
  * AgentCore Policy, and the Lambda tools. Run `npm run seed` first.
  *
- * It proves the things only AWS can show:
- *  1. A request with no token is refused.
- *  2. The reader agent's tool list doesn't include cancel_order.
- *  3. The reader agent can't cancel, and the order stays OPEN.
- *  4. The ops agent can read and cancel.
+ * Run only against a freshly seeded, disposable ENFORCE stack.
+ * Reader and downscoped ops must receive explicit denials with unchanged order
+ * state; correctly scoped ops must cancel and an independent read must confirm.
+ * The list is advisory; verify no target invocation via correlated AWS logs.
  */
 import { CognitoIdentityProviderClient, DescribeUserPoolClientCommand } from '@aws-sdk/client-cognito-identity-provider';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { stackOutputs } from './stack-outputs';
+import { isPolicyDenial, readOrder, readSuccessfulCancel } from './smoke-evidence';
+import { isDeepStrictEqual } from 'node:util';
 
 const deadline = (ms: number) => AbortSignal.timeout(ms);
 
@@ -35,9 +36,9 @@ async function connect(url: string, bearer: string): Promise<Client> {
   return client;
 }
 
-function check(ok: boolean, what: string): void {
-  console.log(`${ok ? 'PASS' : 'FAIL'}  ${what}`);
-  if (!ok) process.exitCode = 1;
+function check(ok: boolean, what: string): asserts ok {
+  if (!ok) throw new Error(`FAIL  ${what}`);
+  console.log(`PASS  ${what}`);
 }
 
 async function main() {
@@ -54,30 +55,37 @@ async function main() {
 
   const readerToken = await token(out.TokenUrl!, out.UserPoolId!, out.ReaderClientId!, 'orders/read');
   const opsToken = await token(out.TokenUrl!, out.UserPoolId!, out.OpsClientId!, 'orders/read orders/admin');
+  const opsReadToken = await token(out.TokenUrl!, out.UserPoolId!, out.OpsClientId!, 'orders/read');
 
   const reader = await connect(url, readerToken);
   const ops = await connect(url, opsToken);
+  const opsRead = await connect(url, opsReadToken);
   try {
+    const orderId = 'ord-1003';
+    const get = { name: 'orders-read___get_order', arguments: { orderId } };
+    const cancel = { name: 'orders-admin___cancel_order', arguments: { orderId, reason: 'smoke test' } };
+    const before = readOrder(await reader.callTool(get), orderId);
+    check(before?.status === 'OPEN', 'fresh sample order is OPEN before testing');
+
     const readerTools = (await reader.listTools()).tools.map((t) => t.name);
-    check(readerTools.includes('orders-read___get_order'), 'reader agent sees get_order');
-    check(!readerTools.includes('orders-admin___cancel_order'), 'reader agent does not see cancel_order');
+    check(readerTools.includes(get.name), 'reader agent sees get_order');
+    console.log(`OBSERVATION  reader list contains cancel_order: ${readerTools.includes(cancel.name)} (advisory only)`);
 
-    const denied = await reader
-      .callTool({ name: 'orders-admin___cancel_order', arguments: { orderId: 'ord-1003', reason: 'smoke test' } })
-      .then((r) => r.isError === true)
-      .catch(() => true);
-    check(denied, 'reader agent cannot cancel');
-
-    const after = await ops.callTool({ name: 'orders-read___get_order', arguments: { orderId: 'ord-1003' } });
-    check(JSON.stringify(after.content).includes('OPEN'), 'the order is still OPEN after the refused cancel');
+    for (const [name, caller] of [['reader', reader], ['downscoped ops', opsRead]] as const) {
+      // A timeout or unrelated MCP error is inconclusive, not proof of denial.
+      const denied = await caller.callTool(cancel);
+      check(isPolicyDenial(denied), `${name} receives an explicit policy denial`);
+      const after = readOrder(await reader.callTool(get), orderId);
+      check(after?.status === 'OPEN' && isDeepStrictEqual(after, before), `${name} denial leaves the order unchanged`);
+    }
 
     const opsTools = (await ops.listTools()).tools.map((t) => t.name);
-    check(opsTools.includes('orders-admin___cancel_order'), 'ops agent sees cancel_order');
-    const cancelled = await ops.callTool({ name: 'orders-admin___cancel_order', arguments: { orderId: 'ord-1003', reason: 'smoke test' } });
-    check(JSON.stringify(cancelled.content).includes('"cancelled":true'), 'ops agent can cancel');
+    check(opsTools.includes(cancel.name), 'ops agent sees cancel_order');
+    check(readSuccessfulCancel(await ops.callTool(cancel), orderId), 'ops agent can cancel a fresh OPEN order');
+    check(readOrder(await reader.callTool(get), orderId)?.status === 'CANCELLED', 'independent read confirms CANCELLED');
+    console.log('REMAINING CHECK  Correlate gateway and admin target logs to confirm no denied target calls.');
   } finally {
-    await reader.close();
-    await ops.close();
+    await Promise.all([reader.close(), ops.close(), opsRead.close()]);
   }
 }
 
