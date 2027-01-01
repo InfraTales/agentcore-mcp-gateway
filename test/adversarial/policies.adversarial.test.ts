@@ -8,7 +8,7 @@
  *
  * What this does not prove: AgentCore Policy runs its own engine and builds the
  * principal from the JWT. Here the principal is built by hand the way the AWS
- * docs describe it (every claim becomes a string tag), so a difference in how
+ * docs describe it (the string JWT claims are principal tags), so a difference in how
  * AgentCore maps claims, or in its Cedar version, is outside this test.
  */
 import { isAuthorized, type AuthorizationCall } from '@cedar-policy/cedar-wasm/nodejs';
@@ -78,6 +78,15 @@ describe('Cedar policies under adversarial requests', () => {
   it('control: a read-only token may read', () => {
     expect(decide({ tool: GET, scope: 'orders/read', clientId: READER_CLIENT_ID }).decision).toBe('allow');
   });
+
+  it.each(['orders/read', 'orders/admin', 'orders/read orders/admin'])(
+    'control: authenticated ops has shared read entitlement with scope (%s)',
+    (scope) => {
+      // Ingress accepts at least one of these scopes. The read permit is not
+      // a second exact read-scope check. No real JWT is constructed here.
+      expect(decide({ tool: GET, scope, clientId: OPS_CLIENT_ID })).toEqual({ decision: 'allow', errors: [] });
+    },
+  );
 
   it('a read-only token asking for cancel_order is denied', () => {
     expect(decide({ tool: CANCEL, scope: 'orders/read', clientId: READER_CLIENT_ID }).decision).toBe('deny');
