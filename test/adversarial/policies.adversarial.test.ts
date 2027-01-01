@@ -122,7 +122,7 @@ describe('Cedar policies under adversarial requests', () => {
     'legacy-orders/admin orders/read',
     'orders/read legacy-orders/admin orders/administrator',
     'orders/read,orders/admin',
-    'orders/read\\torders/admin',
+    'orders/read\torders/admin',
     'orders/ADMIN',
   ])('denies nonmember scope (%s) without an evaluation error', (scope) => {
     expect(decide({ tool: CANCEL, scope })).toEqual({ decision: 'deny', errors: [] });
