@@ -22,7 +22,7 @@ export const MCP_PROTOCOL_VERSIONS = ['2025-03-26', '2025-06-18', '2025-11-25'] 
 export interface OrdersMcpStackProps extends cdk.StackProps {
   /** Cognito hosted domain prefix. Must be unique in the Region. */
   readonly domainPrefix?: string;
-  /** Policy engine mode. Start with LOG_ONLY to watch decisions, then ENFORCE. */
+  /** ENFORCE by default; LOG_ONLY is for a disposable isolated sandbox only. */
   readonly policyMode?: 'ENFORCE' | 'LOG_ONLY';
 }
 
@@ -162,8 +162,9 @@ export class OrdersMcpStack extends cdk.Stack {
       authorizerConfiguration: {
         customJwtAuthorizer: {
           discoveryUrl: `https://cognito-idp.${this.region}.amazonaws.com/${userPool.userPoolId}/.well-known/openid-configuration`,
-          // Cognito access tokens only carry aud when you request a resource binding.
-          // client_id is always there, so check the client.
+          // Cognito's resource-binding feature does not support client-credentials M2M.
+          // This example restricts dedicated client_id and scopes, not a resource-bound
+          // audience. Do not reuse its clients for other APIs or claim full MCP auth compliance.
           allowedClients: [readerClient.userPoolClientId, opsClient.userPoolClientId],
           allowedScopes: [READ_SCOPE, ADMIN_SCOPE],
           customClaims: [{
