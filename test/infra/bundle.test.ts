@@ -28,16 +28,16 @@ test.each(FUNCTIONS)('%s: the bundle imports nothing outside Node.js itself', (n
   expect([...new Set(external)]).toEqual([]);
 });
 
-test.each(FUNCTIONS)('%s: CDK audit dependencies do not enter the Lambda bundle', (name) => {
-  // The Jan 1 2027 audit flagged minimatch and semver in the CDK dependency
-  // graph. npm's non-dev classification includes infrastructure tooling.
+test.each(FUNCTIONS)('%s: watched audit dependencies do not enter the Lambda bundle', (name) => {
+  // The Jan 1 2027 audit flagged infrastructure and development dependencies.
+  // npm's dependency classification does not establish Lambda reachability.
   // Inspect every input to esbuild, including inputs with zero output bytes;
   // the immediately preceding test also rejects non-built-in external imports.
   const meta = JSON.parse(fs.readFileSync(path.join(BUILD_DIR, `${name}.meta.json`), 'utf8')) as {
     inputs: Record<string, unknown>;
   };
   expect(Object.keys(meta.inputs).length).toBeGreaterThan(0);
-  const excluded = /(?:^|\/)node_modules\/(?:aws-cdk-lib|cdk-nag|@aws-cdk\/cloud-assembly-schema|minimatch|semver)(?:\/|$)/;
+  const excluded = /(?:^|\/)node_modules\/(?:aws-cdk-lib|cdk-nag|@aws-cdk\/cloud-assembly-schema|minimatch|semver|body-parser|cross-spawn|js-yaml)(?:\/|$)/;
   const found = Object.keys(meta.inputs).map((p) => p.replaceAll('\\', '/')).filter((p) => excluded.test(p));
   expect(found).toEqual([]);
 });
